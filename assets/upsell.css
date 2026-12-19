@@ -1,0 +1,52 @@
+.checkout_upsell[data-bump] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .75rem;
+    margin: 0 0 1.25rem;
+    padding: 1rem;
+    border: 1px solid var(--border, #dedede);
+    border-radius: .75rem;
+    background: var(--card, white);
+    font-size: .875rem;
+    line-height: 1.45;
+    container-type: inline-size;
+}
+#main-order-summary .checkout_upsell[data-bump] {
+    background: transparent;
+    border: 0;
+    padding: 1rem .75rem 0;
+    margin: 0;
+}
+[data-bump] .bump-message, [data-bump] .bump-error { grid-column: 1 / -1; }
+[data-bump] .bump-message, [data-bump] .bump-info { overflow-wrap: anywhere; }
+[data-bump] .bump-image { width: 4rem; height: 4rem; object-fit: cover; border-radius: .5rem; }
+[data-bump] .bump-info { grid-column: 2; min-width: 0; }
+[data-bump] .bump-price { font-variant-numeric: tabular-nums; }
+[data-bump] .bump-price s { opacity: .7; margin-inline-end: .4rem; }
+[data-bump] select {
+    display: block;
+    width: 100%;
+    margin-top: .4rem;
+    border: 1px solid #bbb;
+    border-radius: .4rem;
+    padding: .4rem;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+}
+[data-bump] .button.button-upsell {
+    background: var(--primary-color, #222);
+    color: white;
+    border: 0;
+    border-radius: .5rem;
+    min-height: 2.75rem;
+    padding: .5rem .875rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+[data-bump] .button-upsell:disabled { opacity: .65; cursor: wait; }
+[data-bump] .bump-error { color: var(--error-color, #b42318); }
+@container (max-width: 21rem) {
+    [data-bump] .button-upsell { grid-column: 1 / -1; width: 100%; }
+}

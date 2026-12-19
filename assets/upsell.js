@@ -1,49 +1,7 @@
-// Function to create HTML for upsell
-function createUpsellHTML(item) {
-    return `
-        <div class="checkout_upsell" style="margin:0 0 20px 0;">
-            <div class="checkout_upsell--item is-image">
-                <div class="checkout_upsell--inner">
-                    <div class="checkout_upsell--content">
-                        <img src="${item.image}" height="100px" width="100px">
-                    </div>
-                </div>
-            </div>
-            <div class="checkout_upsell--item is-description">
-                <div class="checkout_upsell--inner">
-                    <div class="checkout_upsell--content">
-                        <div class="checkout_upsell--header" style="justify-content: space-between;">
-                            <div class="checkout_upsell--title">
-                                ${item.title}<br>
-                                ${
-                                    item.originalPrice > item.price
-                                        ? `<span style="text-decoration: line-through; color: #ccc;">${item.originalPrice}</span><span style="font-weight: bold; margin-left: 8px;">${item.price}</span>`
-                                        : `<span style="font-weight: bold;">${item.price}</span>`
-                                }
-                                
-                            </div>
-                            ${
-                                item.discountValue > 0
-                                    ? `<div class="checkout_upsell--tag"><span class="tag tag-success upsell-value">Save ${item.discountAmount}</span></div>`
-                                    : ''
-                            }
-                        </div>
-                        <div class="checkout_upsell--desc">${item.subHeading}</div>
-                    </div>
-                </div>
-            </div>
-            <div class="checkout_upsell--item is-action">
-                <div class="checkout_upsell--inner">
-                    <div class="checkout_upsell--content">
-                        <button class="button button-upsell" id="addUpsellButton-${item.productPk}">
-                            ${item.ctaText}
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    `;
-}
+(() => {
+'use strict';
+
+const settings = document.currentScript.dataset;
 
 // Generic function to call storefront API
 function storefrontAPI(query, variables) {
@@ -56,8 +14,7 @@ function storefrontAPI(query, variables) {
 
 // Format to global ID
 function toGlobalId(type, id) {
-    var globalId = btoa(`${type}:${id}`);
-    return globalId;
+    return btoa(`${type}:${id}`);
 }
 
 // Function to get cart
@@ -79,23 +36,20 @@ function getCart() {
 }
 
 function getProduct(productID) {
-    const query = `query getProduct($productID: ID!) {
+    const fields = `
+        pk title structure
+        purchaseInfo { availableForSale price { currency value } }
+        images { url }
+    `;
+    return storefrontAPI(`query getProduct($productID: ID!) {
         product(id: $productID) {
-            title
-            purchaseInfo {
-                price {
-                    currency
-                    value
-                    format
-                }
-            }
-            images {
-                url
+            ${fields}
+            children {
+                ${fields}
+                isPublic sku variantAttributeValues { text }
             }
         }
-    }`;
-    const variables = { productID };
-    return storefrontAPI(query, variables);
+    }`, { productID });
 }
 
 // Function to add upsell to cart
@@ -133,77 +87,138 @@ function updateCartAttribution(cartId) {
     return storefrontAPI(query, variables);
 }
 
-// Process upsell on button click
-async function processUpsell(event) {
-    const addUpsellButton = event.target;
-    addUpsellButton.innerText = 'Adding...';
-    const cartId = localStorage.getItem('cartID');
-    const upSellData = JSON.parse(localStorage.getItem('upSellItem'));
+function mount(offer) {
+    const form = document.querySelector('main.checkout_steps--main-content');
+    const summary = document.querySelector('#order_summary');
+    if (settings.placement !== 'summary' || !summary) {
+        form?.prepend(offer);
+        return;
+    }
 
-    try {
-        let result = await addUpsell(upSellData.productPk, upSellData.productQty, cartId);
-        if (result.errors) throw result.errors;
+    // Shipping and coupon updates replace the item list. Reuse the same
+    // element so the selected variant and click handler survive the swap.
+    function place() {
+        const products = summary.querySelector('#main-order-summary .checkout_summary--section_product');
+        if (products && products.nextElementSibling !== offer) products.after(offer);
+        if (!products && !offer.isConnected) form?.prepend(offer);
+    }
+    place();
+    new MutationObserver(place).observe(summary, { childList: true, subtree: true });
+}
 
-        if (upSellData.discountCoupon) {
-            result = await addVoucher(cartId, upSellData.discountCoupon);
-            if (result.errors) throw result.errors;
+function availableChoices(product, lines) {
+    const choices = product.structure === 'parent' ? (product.children || []) : [product];
+    return choices.filter(item => item.isPublic !== false &&
+        item.purchaseInfo?.availableForSale && item.purchaseInfo.price?.value != null &&
+        !lines.some(line => line.product.pk === item.pk));
+}
+
+function variantLabel(item) {
+    return item.variantAttributeValues?.map(value => value.text).filter(Boolean).join(' / ');
+}
+
+function createOffer(product, choices, cartId) {
+    const offer = document.createElement('div');
+    offer.className = 'checkout_upsell';
+    offer.dataset.bump = '';
+    offer.innerHTML = `
+        <div class="bump-message"></div>
+        <img class="bump-image" alt="" width="64" height="64">
+        <div class="bump-info">
+            <strong></strong>
+            <div class="bump-price" aria-live="polite"></div>
+            <select></select>
+        </div>
+        <button class="button button-upsell" type="button">Add to Cart</button>
+        <div class="bump-error" role="alert" hidden></div>`;
+    const message = offer.querySelector('.bump-message');
+    message.textContent = settings.message;
+    if (!settings.message) message.remove();
+    const select = offer.querySelector('select');
+    const image = offer.querySelector('img');
+    const price = offer.querySelector('.bump-price');
+    const button = offer.querySelector('button');
+    const error = offer.querySelector('.bump-error');
+    const title = offer.querySelector('strong');
+    select.setAttribute('aria-label', product.title + ' variant');
+    for (const item of choices) {
+        const attributes = variantLabel(item);
+        const label = attributes || item.sku || item.title;
+        select.add(new Option(label, item.pk));
+    }
+    if (choices.length === 1) select.remove();
+
+    function update() {
+        const item = choices[select.selectedIndex];
+        title.textContent = product.title;
+        if (choices.length === 1 && product.structure === 'parent') {
+            const attributes = variantLabel(item);
+            if (attributes) title.textContent += ' · ' + attributes;
+            else if (item.title !== product.title) title.textContent = item.title;
+        }
+        const url = item.images?.[0]?.url || product.images?.[0]?.url;
+        image.hidden = !url;
+        if (url) image.src = url;
+        const { value, currency } = item.purchaseInfo.price;
+        const money = new Intl.NumberFormat('en-US', { style: 'currency', currency });
+        const savings = settings.coupon ? Math.max(0, Number(settings.savings) || 0) : 0;
+        price.replaceChildren();
+        if (savings > 0) {
+            const original = document.createElement('s');
+            original.textContent = money.format(value);
+            price.append(original);
+        }
+        price.append(money.format(Math.max(0, value - savings)));
+    }
+    update();
+    select.addEventListener('change', update);
+    button.addEventListener('click', async () => {
+        const item = choices[select.selectedIndex];
+        select.disabled = button.disabled = true;
+        button.textContent = 'Adding…';
+        error.hidden = true;
+        try {
+            const result = await addUpsell(item.pk, 1, cartId);
+            if (!result.data?.addCartLines?.success) throw new Error('Cannot add product');
+        } catch {
+            error.textContent = 'Could not add this item. Check your cart and try again.';
+            error.hidden = false;
+            button.textContent = 'Add to Cart';
+            select.disabled = button.disabled = false;
+            return;
         }
 
-        result = await updateCartAttribution(cartId);
-        if (result.errors) throw result.errors;
-
-        location.reload();
-    } catch (error) {
-        console.error('Error processing upsell:', error);
-        addUpsellButton.innerText = 'Add to Cart';
-    }
-}
-
-function formatCurrency(amount, currency) {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
-}
-
-// Select upsell product based on cart content
-async function selectUpsellProduct(cartLines, cartProductIds) {
-    const unsellItemData = upsellItemData.find(
-        item => cartProductIds.includes(item.triggerProductId) &&
-        !cartLines.some(line => line.product.pk === item.productPk)
-    ) || null;
-
-    if (!unsellItemData) return null;
-
-    const result = await getProduct(toGlobalId('ProductNode', unsellItemData.productPk));
-    const productNode = result.data.product;
-    const originalPrice = productNode.purchaseInfo.price.value;
-    const currency = productNode.purchaseInfo.price.currency;
-    const discountedPrice = originalPrice - (unsellItemData.discountValue || 0);
-
-    unsellItemData.image = productNode.images[0].url;
-    unsellItemData.title = productNode.title;
-    unsellItemData.price = formatCurrency(discountedPrice, currency);
-    unsellItemData.originalPrice = formatCurrency(originalPrice, currency);
-    unsellItemData.discountAmount = formatCurrency(unsellItemData.discountValue, currency);
-
-    return unsellItemData;
-   
-}
-
-// Show upsell if conditions are met
-function showUpsell() {
-    var checkoutFormContent = document.querySelector('main.checkout_steps--main-content');
-    
-    getCart().then(async result => {  
-        const cartId = result.data.createCart.cart.id;
-        localStorage.setItem('cartID', cartId);
-        const cartLines = result.data.createCart.cart.lines;
-        const cartProductIds = cartLines.map(line => line.product.structure === 'child' ? line.product.parent.pk : line.product.pk);
-        const upSellItem = await selectUpsellProduct(cartLines, cartProductIds);
-        if (upSellItem) {
-            localStorage.setItem('upSellItem', JSON.stringify(upSellItem));
-            checkoutFormContent.insertAdjacentHTML('afterbegin', createUpsellHTML(upSellItem));
-            document.getElementById(`addUpsellButton-${upSellItem.productPk}`).addEventListener('click', processUpsell);
-        } else {
-            console.log('No upsell matches found.');
+        // Once the cart changed, never invite a second add on a follow-up failure.
+        try {
+            if (settings.coupon) {
+                const voucher = await addVoucher(cartId, settings.coupon);
+                if (!voucher.data?.addVoucher?.success) console.warn('Offer coupon could not be applied');
+            }
+            await updateCartAttribution(cartId);
+        } finally {
+            location.reload();
         }
     });
+    return offer;
 }
+
+async function showUpsell() {
+    const trigger = Number(settings.trigger);
+    const offered = Number(settings.product);
+    if (!trigger || !offered) return;
+    const result = await getCart();
+    const cart = result.data?.createCart?.cart;
+    if (!cart) return;
+    const inCart = id => cart.lines.some(({ product }) =>
+        product.pk === id || product.parent?.pk === id);
+    if (!inCart(trigger) || inCart(offered)) return;
+
+    const response = await getProduct(toGlobalId('ProductNode', offered));
+    const product = response.data?.product;
+    if (!product) return;
+    const choices = availableChoices(product, cart.lines);
+    if (choices.length) mount(createOffer(product, choices, cart.id));
+}
+
+showUpsell().catch(error => console.warn('Unable to load checkout offer', error));
+})();

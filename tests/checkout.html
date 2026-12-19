@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checkout placement tests</title>
+<link rel="stylesheet" href="../assets/upsell.css">
+<pre id="log"></pre>
+<div id="fixture"></div>
+<script>
+const log = document.querySelector('#log');
+const fixture = document.querySelector('#fixture');
+const summary = '<div id="main-order-summary"><div class="checkout_summary--section_product">Cart items</div><div>Coupon</div></div>';
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const variant = (pk, name, value, availableForSale = true) => ({
+    pk, title: name, images: [], structure: 'child', variantAttributeValues: [{ text: name }],
+    purchaseInfo: { availableForSale, price: { currency: 'USD', value } }
+});
+const parent = { pk: 10, title: 'Shirt', structure: 'parent', children: [
+    variant(11, 'Small', 15), variant(12, 'Large', 25), variant(13, 'Unavailable', 35, false)
+]};
+let added;
+function check(ok, label) {
+    if (!ok) throw new Error(label);
+    log.textContent += 'PASS ' + label + '\n';
+}
+async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk: 1 } } }]) {
+    fixture.innerHTML = '<main class="checkout_steps--main-content"></main><aside id="order_summary">' + summary + '</aside>';
+    window.fetch = async (_, options) => {
+        const { query, variables } = JSON.parse(options.body);
+        let data;
+        if (query.includes('createCart')) data = { createCart: { cart: { id: 'cart', lines: cart } } };
+        else if (query.includes('getProduct')) data = { product };
+        else if (query.includes('addCartLines')) {
+            added = variables.input.lines[0];
+            // Reject the add so the test can inspect the request without reloading.
+            data = { addCartLines: { success: false } };
+        }
+        return { json: async () => ({ data }) };
+    };
+    const script = document.createElement('script');
+    Object.assign(script.dataset, { trigger: 1, product: product.pk, message: '<test>' });
+    if (placement) script.dataset.placement = placement;
+    script.src = '../assets/upsell.js';
+    await new Promise((resolve, reject) => {
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.append(script);
+    });
+    await tick();
+    return fixture.querySelector('[data-bump]');
+}
+
+(async () => {
+    const child = parent.children[0];
+    let offer = await run(child);
+    check(offer.parentElement.matches('main') && !offer.querySelector('select'), 'Existing variant uses the default form position');
+    check(offer.textContent.includes('<test>') && !offer.querySelector('test'), 'Message is plain text');
+    check(!await run(parent, 'summary', []), 'No trigger, no offer');
+    check(!await run(parent, 'summary', [{product:{pk:1}}, {product:{pk:12,parent:{pk:10}}}]), 'Already in cart');
+    check(!await run({...parent, children: [parent.children[2]]}, 'form'), 'Unavailable offer hidden');
+    offer = await run({...parent, children: [child]}, 'form');
+    check(!offer.querySelector('select') && offer.textContent.includes('Small'), 'Only sellable variant is identified');
+    offer = await run(parent, 'summary');
+    const select = offer.querySelector('select');
+    check(select.options.length === 2, 'Only available variants listed');
+    select.value = '12';
+    select.dispatchEvent(new Event('change'));
+    document.querySelector('#order_summary').innerHTML = summary;
+    await tick();
+    check(offer.previousElementSibling.matches('.checkout_summary--section_product') &&
+        offer.nextElementSibling.textContent === 'Coupon' && fixture.querySelectorAll('[data-bump]').length === 1,
+        'One offer between items and coupon after summary refresh');
+    check(offer.textContent.includes('$25.00'), 'Selection updates price and survives refresh');
+    offer.querySelector('button').click();
+    await tick();
+    check(added.productPk === 12 && added.isUpsell && added.quantity === 1, 'Selected child goes to cart');
+    check(!offer.querySelector('button').disabled && !offer.querySelector('[role=alert]').hidden, 'Add failure enables retry');
+    log.textContent += 'OK';
+})().catch(error => log.textContent += 'FAIL ' + error);
+</script>
