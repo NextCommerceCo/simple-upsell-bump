@@ -6,30 +6,38 @@
     },
     "settings_schema": [
         {
-            "name": "upsell_trigger_product_id",
+            "name": "upsell_1_trigger_product_id",
             "label": "Product in cart",
             "type": "product",
-            "help_text": "Show the offer when the cart contains this product or any of its variants."
+            "help_text": "Show the offer when the cart contains this product or any of its variants.",
+            "required": true
         },
         {
-            "name": "upsell_product_id",
+            "name": "upsell_1_product_id",
             "label": "Product to offer",
             "type": "product",
-            "help_text": "Choose a different product. If several variants are available, shoppers choose one at checkout."
+            "help_text": "Choose a different product. If several variants are available, shoppers choose one at checkout.",
+            "required": true
         },
         {
             "name": "upsell_placement",
             "label": "Offer placement",
             "type": "select",
             "options": [
-                { "name": "Top of checkout form", "value": "form" },
-                { "name": "Order summary", "value": "summary" }
+                {
+                    "name": "Top of checkout form",
+                    "value": "form"
+                },
+                {
+                    "name": "Order summary",
+                    "value": "summary"
+                }
             ],
             "default": "form",
             "help_text": "The order summary shows the offer below the cart items. On mobile, shoppers must expand the summary to see it."
         },
         {
-            "name": "upsell_product_description",
+            "name": "upsell_1_product_description",
             "label": "Offer message",
             "type": "text",
             "help_text": "Tell shoppers why the product goes well with their order.",
@@ -37,18 +45,24 @@
             "max_length": 250
         },
         {
-            "name": "upsell_discount_coupon",
+            "name": "upsell_1_discount_coupon",
             "label": "Coupon code (optional)",
             "max_length": 100,
             "type": "text",
             "help_text": "Apply this coupon when a shopper adds the offer."
         },
         {
-            "name": "upsell_discount_value",
+            "name": "upsell_1_discount_value",
             "label": "Displayed savings (optional)",
             "type": "number",
             "min_value": 0,
             "help_text": "Enter the fixed amount the coupon saves in store currency. This field only changes the displayed price."
+        },
+        {
+            "name": "upsell_paused",
+            "label": "Pause this offer",
+            "type": "checkbox",
+            "help_text": "Hide the offer without clearing the selected products."
         }
     ]
 }

@@ -12,13 +12,15 @@ Open **Apps → Simple Upsell Bump → Settings**. The app uses the dashboard’
 4. Enter an optional message. For a discount, enter a valid coupon and the fixed amount it saves in store currency. The displayed savings do not create a discount. The coupon determines the final total.
 5. Save and test with the trigger product in the cart. Adding the offered product should remove the offer.
 
-Clear either product to turn the offer off. Products without an available option are hidden.
+Select **Pause this offer** to turn it off without losing the settings. Both products are required to save. Products without an available option are hidden.
 
 ## Existing installations
 
 The original product setting names still hold numeric IDs. A saved variant continues to offer that specific variant until you replace it with a product in the picker. An offer without a placement setting stays at the top of the form.
 
-The checkout snippet also reads older settings prefixed with `upsell_1_`. If your installation uses these names, reselect both products and copy your message and coupon settings before saving the new form. The dashboard saves only the fields in the current manifest.
+The pickers use the deployed `upsell_1_` field names so changing placement preserves those selections. The snippet also reads a complete pair of unnumbered product settings from earlier examples. For an unnumbered installation, reselect both products and copy any custom message and coupon settings when switching to the new form.
+
+If the add result is unclear, the shopper gets a cart review link instead of a second add button. If the coupon fails, the app checks the cart again and attempts to remove only the newly added, unchanged single-unit offer line. If it cannot confirm removal, it warns the shopper to check the full price before paying.
 
 ## Test locally
 

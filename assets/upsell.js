@@ -24,7 +24,7 @@ function getCart() {
             cart {
                 id
                 lines {
-                    pk
+                    pk quantity
                     isUpsell
                     product { pk structure parent { pk } }
                 }
@@ -56,7 +56,7 @@ function getProduct(productID) {
 function addUpsell(productId, productQty, cartId) {
     const query = `mutation addCartLines($input: AddCartLinesInput!) {
         addCartLines(input: $input) {
-            cart { id totalExclTax numLines numItems }
+            cart { id lines { pk quantity isUpsell product { pk } } }
             success errors
         }
     }`;
@@ -73,6 +73,25 @@ function addVoucher(cartId, voucher) {
     }`;
     const variables = { input: { cartId, vouchers: [voucher] } };
     return storefrontAPI(query, variables);
+}
+
+// A coupon can require the offered product, so it must follow the add.
+// Only undo a single, newly created upsell line that is still unchanged.
+async function undoOffer(before, after, productPk) {
+    const matches = after?.lines?.filter(line => line.product.pk === productPk);
+    if (after?.id !== before.id || matches?.length !== 1) return false;
+    const line = matches[0];
+    if (!line.pk || !line.isUpsell || line.quantity !== 1 ||
+        before.lines.some(old => old.pk === line.pk)) return false;
+    const current = (await getCart()).data?.createCart?.cart;
+    if (current?.id !== before.id || !current.lines.some(now =>
+        now.pk === line.pk && now.product.pk === productPk && now.quantity === 1 && now.isUpsell
+    )) return false;
+    const response = await storefrontAPI(`mutation removeCartLines($input: RemoveCartLinesInput!) {
+        removeCartLines(input: $input) { success cart { lines { pk } } }
+    }`, { input: { cartId: before.id, lineIds: [line.pk] } });
+    const removed = response.data?.removeCartLines;
+    return removed?.success && removed.cart?.lines?.every(now => now.pk !== line.pk);
 }
 
 // Function to update cart attribution (example - optional if you want to assign custom attribution data)
@@ -117,7 +136,8 @@ function variantLabel(item) {
     return item.variantAttributeValues?.map(value => value.text).filter(Boolean).join(' / ');
 }
 
-function createOffer(product, choices, cartId) {
+function createOffer(product, choices, cart) {
+    const cartId = cart.id;
     const offer = document.createElement('div');
     offer.className = 'checkout_upsell';
     offer.dataset.bump = '';
@@ -172,32 +192,52 @@ function createOffer(product, choices, cartId) {
     }
     update();
     select.addEventListener('change', update);
+    function showFailure(message, retry = false) {
+        error.textContent = message;
+        error.hidden = false;
+        button.textContent = 'Add to Cart';
+        if (retry) {
+            select.disabled = button.disabled = false;
+        } else {
+            button.hidden = true;
+            const link = document.createElement('a');
+            link.href = '/cart/';
+            link.textContent = 'Review cart';
+            error.append(' ', link);
+        }
+    }
+
     button.addEventListener('click', async () => {
+        if (button.disabled) return;
         const item = choices[select.selectedIndex];
         select.disabled = button.disabled = true;
         button.textContent = 'Adding…';
         error.hidden = true;
-        try {
-            const result = await addUpsell(item.pk, 1, cartId);
-            if (!result.data?.addCartLines?.success) throw new Error('Cannot add product');
-        } catch {
-            error.textContent = 'Could not add this item. Check your cart and try again.';
-            error.hidden = false;
-            button.textContent = 'Add to Cart';
-            select.disabled = button.disabled = false;
+
+        // A lost response can mean the server already committed the add.
+        const result = await addUpsell(item.pk, 1, cartId).catch(() => null);
+        const added = result?.data?.addCartLines;
+        if (added?.success === false) {
+            showFailure('Could not add this item. Check your cart and try again.', true);
+            return;
+        }
+        if (added?.success !== true || added.cart?.id !== cartId) {
+            showFailure('We could not confirm the addition. Check your cart before paying.');
             return;
         }
 
-        // Once the cart changed, never invite a second add on a follow-up failure.
-        try {
-            if (settings.coupon) {
-                const voucher = await addVoucher(cartId, settings.coupon);
-                if (!voucher.data?.addVoucher?.success) console.warn('Offer coupon could not be applied');
+        if (settings.coupon) {
+            const voucher = await addVoucher(cartId, settings.coupon).catch(() => null);
+            if (voucher?.data?.addVoucher?.success !== true) {
+                const undone = await undoOffer(cart, added.cart, item.pk).catch(() => false);
+                showFailure(undone
+                    ? 'The discount could not be confirmed. We removed the offer item.'
+                    : 'The discount could not be confirmed. The item may be in your cart at full price. Check your cart before paying.');
+                return;
             }
-            await updateCartAttribution(cartId);
-        } finally {
-            location.reload();
         }
+        await updateCartAttribution(cartId).catch(() => console.warn('Could not record offer attribution'));
+        location.reload();
     });
     return offer;
 }
@@ -217,7 +257,7 @@ async function showUpsell() {
     const product = response.data?.product;
     if (!product) return;
     const choices = availableChoices(product, cart.lines);
-    if (choices.length) mount(createOffer(product, choices, cart.id));
+    if (choices.length) mount(createOffer(product, choices, cart));
 }
 
 showUpsell().catch(error => console.warn('Unable to load checkout offer', error));

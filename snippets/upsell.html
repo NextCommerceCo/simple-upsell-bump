@@ -1,20 +1,9 @@
 {% if request.path == '/checkout/shipping-address/' or request.path == '/checkout/' %}
-{% firstof app.settings.upsell_trigger_product_id app.settings.upsell_1_trigger_product_id as trigger %}
-{% firstof app.settings.upsell_product_id app.settings.upsell_1_product_id as offered %}
-{% if trigger and offered %}
-<link rel="stylesheet" href="{% app_asset_url 'assets/upsell.css' %}">
-<script defer src="{% app_asset_url 'assets/upsell.js' %}"
-    data-trigger="{{ trigger }}" data-product="{{ offered }}"
-    data-placement="{{ app.settings.upsell_placement|default:'form' }}"
-    {% if app.settings.upsell_product_id %}
-    data-message="{{ app.settings.upsell_product_description|default:'' }}"
-    data-coupon="{{ app.settings.upsell_discount_coupon|default:'' }}"
-    data-savings="{{ app.settings.upsell_discount_value|default:0 }}"
-    {% else %}
-    data-message="{{ app.settings.upsell_1_product_description|default:'' }}"
-    data-coupon="{{ app.settings.upsell_1_discount_coupon|default:'' }}"
-    data-savings="{{ app.settings.upsell_1_discount_value|default:0 }}"
-    {% endif %}
-></script>
+{% if not app.settings.upsell_paused %}
+{% if app.settings.upsell_1_trigger_product_id and app.settings.upsell_1_product_id %}
+{% include "snippets/offer.html" with trigger=app.settings.upsell_1_trigger_product_id offered=app.settings.upsell_1_product_id message=app.settings.upsell_1_product_description coupon=app.settings.upsell_1_discount_coupon savings=app.settings.upsell_1_discount_value %}
+{% elif app.settings.upsell_trigger_product_id and app.settings.upsell_product_id %}
+{% include "snippets/offer.html" with trigger=app.settings.upsell_trigger_product_id offered=app.settings.upsell_product_id message=app.settings.upsell_product_description coupon=app.settings.upsell_discount_coupon savings=app.settings.upsell_discount_value %}
+{% endif %}
 {% endif %}
 {% endif %}

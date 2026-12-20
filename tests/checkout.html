@@ -21,7 +21,7 @@ function check(ok, label) {
     if (!ok) throw new Error(label);
     log.textContent += 'PASS ' + label + '\n';
 }
-async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk: 1 } } }]) {
+async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk: 1 } } }], coupon = '') {
     fixture.innerHTML = '<main class="checkout_steps--main-content"></main><aside id="order_summary">' + summary + '</aside>';
     window.fetch = async (_, options) => {
         const { query, variables } = JSON.parse(options.body);
@@ -36,7 +36,7 @@ async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk:
         return { json: async () => ({ data }) };
     };
     const script = document.createElement('script');
-    Object.assign(script.dataset, { trigger: 1, product: product.pk, message: '<test>' });
+    Object.assign(script.dataset, { trigger: 1, product: product.pk, message: '<test>', coupon, savings: 5 });
     if (placement) script.dataset.placement = placement;
     script.src = '../assets/upsell.js';
     await new Promise((resolve, reject) => {
@@ -73,6 +73,50 @@ async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk:
     await tick();
     check(added.productPk === 12 && added.isUpsell && added.quantity === 1, 'Selected child goes to cart');
     check(!offer.querySelector('button').disabled && !offer.querySelector('[role=alert]').hidden, 'Add failure enables retry');
+    offer = await run(child, 'form');
+    let adds = 0;
+    window.fetch = async () => { adds++; throw new Error('Reply lost after commit'); };
+    const add = offer.querySelector('button');
+    add.click();
+    await tick();
+    add.click();
+    check(adds === 1 && add.disabled && offer.querySelector('a[href="/cart/"]'),
+        'Lost add reply requires a cart check instead of a duplicate retry');
+
+    for (const scenario of ['rejected', 'lost', 'quantity changed', 'remove failed']) {
+        offer = await run(child, 'form', undefined, 'TEST');
+        const line = { pk: 81, quantity: 1, isUpsell: true, product: child };
+        const other = { pk: 13, quantity: 1, product: { pk: 2 } };
+        const cart = { id: 'cart', lines: [other, line] };
+        const removed = [];
+        let attributed = false;
+        window.fetch = async (_, options) => {
+            const { query, variables } = JSON.parse(options.body);
+            let data;
+            if (query.includes('addCartLines')) data = { addCartLines: { success: true, cart } };
+            if (query.includes('addVoucher')) {
+                if (scenario === 'lost') throw new Error('No response');
+                data = { addVoucher: { success: false } };
+            }
+            if (query.includes('createCart')) {
+                const latest = scenario === 'quantity changed' ? { ...line, quantity: 2 } : line;
+                data = { createCart: { cart: { ...cart, lines: [other, latest] } } };
+            }
+            if (query.includes('removeCartLines')) {
+                removed.push(...variables.input.lineIds);
+                data = { removeCartLines: { success: scenario !== 'remove failed', cart: { lines: [other] } } };
+            }
+            if (query.includes('updateCartAttribution')) attributed = true;
+            return { json: async () => ({ data }) };
+        };
+        offer.querySelector('button').click();
+        await tick();
+        const alert = offer.querySelector('[role=alert]');
+        const uncertain = ['quantity changed', 'remove failed'].includes(scenario);
+        check(removed.join() === (scenario === 'quantity changed' ? '' : '81') &&
+            !attributed && !alert.hidden && alert.textContent.includes(uncertain ? 'full price' : 'removed'),
+            'Coupon failure handles ' + scenario);
+    }
     log.textContent += 'OK';
 })().catch(error => log.textContent += 'FAIL ' + error);
 </script>
