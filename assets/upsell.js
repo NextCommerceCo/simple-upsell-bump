@@ -199,7 +199,7 @@ function createOffer(product, choices, cart) {
         if (retry) {
             select.disabled = button.disabled = false;
         } else {
-            button.hidden = true;
+            button.remove();
             const link = document.createElement('a');
             link.href = '/cart/';
             link.textContent = 'Review cart';

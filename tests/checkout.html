@@ -80,7 +80,7 @@ async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk:
     add.click();
     await tick();
     add.click();
-    check(adds === 1 && add.disabled && offer.querySelector('a[href="/cart/"]'),
+    check(adds === 1 && !add.isConnected && add.disabled && offer.querySelector('a[href="/cart/"]'),
         'Lost add reply requires a cart check instead of a duplicate retry');
 
     for (const scenario of ['rejected', 'lost', 'quantity changed', 'remove failed']) {
@@ -114,7 +114,7 @@ async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk:
         const alert = offer.querySelector('[role=alert]');
         const uncertain = ['quantity changed', 'remove failed'].includes(scenario);
         check(removed.join() === (scenario === 'quantity changed' ? '' : '81') &&
-            !attributed && !alert.hidden && alert.textContent.includes(uncertain ? 'full price' : 'removed'),
+            !attributed && !offer.querySelector('button') && !alert.hidden && alert.textContent.includes(uncertain ? 'full price' : 'removed'),
             'Coupon failure handles ' + scenario);
     }
     log.textContent += 'OK';
