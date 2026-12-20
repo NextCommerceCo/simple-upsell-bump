@@ -11,8 +11,11 @@ template = engine.get_template('snippets/upsell.html')
 
 
 def render(settings):
-    return template.render(Context({'request': {'path': '/checkout/'},
-                                    'app': {'settings': settings}}, use_l10n=False)).strip()
+    # Storefront hooks receive a context already bound to the checkout engine.
+    context = Context({'request': {'path': '/checkout/'},
+                       'app': {'settings': settings}}, use_l10n=False)
+    with context.bind_template(Engine().from_string('')):
+        return template.render(context).strip()
 
 
 schema = json.loads(Path('manifest.json').read_text())['settings_schema']

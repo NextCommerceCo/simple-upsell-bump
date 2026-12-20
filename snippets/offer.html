@@ -1,8 +1,0 @@
-<link rel="stylesheet" href="{% app_asset_url 'assets/upsell.css' %}">
-<script defer src="{% app_asset_url 'assets/upsell.js' %}"
-    data-trigger="{{ trigger|stringformat:'s' }}" data-product="{{ offered|stringformat:'s' }}"
-    data-placement="{{ app.settings.upsell_placement|default:'form' }}"
-    data-message="{{ message|default:'' }}"
-    data-coupon="{{ coupon|default:'' }}"
-    data-savings="{{ savings|default:0|stringformat:'s' }}"
-></script>

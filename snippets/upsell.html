@@ -1,9 +1,26 @@
 {% if request.path == '/checkout/shipping-address/' or request.path == '/checkout/' %}
 {% if not app.settings.upsell_paused %}
-{% if app.settings.upsell_1_trigger_product_id and app.settings.upsell_1_product_id %}
-{% include "snippets/offer.html" with trigger=app.settings.upsell_1_trigger_product_id offered=app.settings.upsell_1_product_id message=app.settings.upsell_1_product_description coupon=app.settings.upsell_1_discount_coupon savings=app.settings.upsell_1_discount_value %}
-{% elif app.settings.upsell_trigger_product_id and app.settings.upsell_product_id %}
-{% include "snippets/offer.html" with trigger=app.settings.upsell_trigger_product_id offered=app.settings.upsell_product_id message=app.settings.upsell_product_description coupon=app.settings.upsell_discount_coupon savings=app.settings.upsell_discount_value %}
+{% with s=app.settings %}
+{% if s.upsell_1_trigger_product_id and s.upsell_1_product_id or s.upsell_trigger_product_id and s.upsell_product_id %}
+{# Keep this inline. Includes resolve through the checkout template loader. #}
+<link rel="stylesheet" href="{% app_asset_url 'assets/upsell.css' %}">
+<script defer src="{% app_asset_url 'assets/upsell.js' %}"
+    data-placement="{{ s.upsell_placement|default:'form' }}"
+    {% if s.upsell_1_trigger_product_id and s.upsell_1_product_id %}
+    data-trigger="{{ s.upsell_1_trigger_product_id|stringformat:'s' }}"
+    data-product="{{ s.upsell_1_product_id|stringformat:'s' }}"
+    data-message="{{ s.upsell_1_product_description|default:'' }}"
+    data-coupon="{{ s.upsell_1_discount_coupon|default:'' }}"
+    data-savings="{{ s.upsell_1_discount_value|default:0|stringformat:'s' }}"
+    {% else %}
+    data-trigger="{{ s.upsell_trigger_product_id|stringformat:'s' }}"
+    data-product="{{ s.upsell_product_id|stringformat:'s' }}"
+    data-message="{{ s.upsell_product_description|default:'' }}"
+    data-coupon="{{ s.upsell_discount_coupon|default:'' }}"
+    data-savings="{{ s.upsell_discount_value|default:0|stringformat:'s' }}"
+    {% endif %}
+></script>
 {% endif %}
+{% endwith %}
 {% endif %}
 {% endif %}
