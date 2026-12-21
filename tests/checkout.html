@@ -10,10 +10,10 @@ const fixture = document.querySelector('#fixture');
 const summary = '<div id="main-order-summary"><div class="checkout_summary--section_product">Cart items</div><div>Coupon</div></div>';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const variant = (pk, name, value, availableForSale = true) => ({
-    pk, title: name, images: [], structure: 'child', variantAttributeValues: [{ text: name }],
+    pk, isPublic: true, title: name, images: [], structure: 'child', variantAttributeValues: [{ text: name }],
     purchaseInfo: { availableForSale, price: { currency: 'USD', value } }
 });
-const parent = { pk: 10, title: 'Shirt', structure: 'parent', children: [
+const parent = { pk: 10, isPublic: true, title: 'Shirt', structure: 'parent', children: [
     variant(11, 'Small', 15), variant(12, 'Large', 25), variant(13, 'Unavailable', 35, false)
 ]};
 let added;
@@ -21,8 +21,8 @@ function check(ok, label) {
     if (!ok) throw new Error(label);
     log.textContent += 'PASS ' + label + '\n';
 }
-async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk: 1 } } }], coupon = '') {
-    fixture.innerHTML = '<main class="checkout_steps--main-content"></main><aside id="order_summary">' + summary + '</aside>';
+async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk: 1 } } }], coupon = '', sidebar = summary) {
+    fixture.innerHTML = '<main class="checkout_steps--main-content"></main><aside id="order_summary">' + sidebar + '</aside>';
     window.fetch = async (_, options) => {
         const { query, variables } = JSON.parse(options.body);
         let data;
@@ -58,6 +58,26 @@ async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk:
     check(!await run({...parent, children: [parent.children[2]]}, 'form'), 'Unavailable offer hidden');
     offer = await run({...parent, children: [child]}, 'form');
     check(!offer.querySelector('select') && offer.textContent.includes('Small'), 'Only sellable variant is identified');
+    for (const hidden of [
+        {...child, structure: 'standalone', isPublic: false},
+        {...child, isPublic: false}, {...child, parent: {isPublic: false}},
+        {...parent, isPublic: false}, {...parent, children: [{...child, isPublic: false}]}
+    ]) check(!await run(hidden), 'Hidden product or parent excluded: ' + hidden.structure);
+    for (const currency of ['', null, 'US']) {
+        check(!await run({...child, purchaseInfo: {availableForSale: true, price: {value: 10, currency}}}),
+            'Invalid currency hidden: ' + currency);
+    }
+    offer = await run(variant(14, 'Free', 0), 'form', undefined, 'TEST');
+    check(!offer.querySelector('s') && offer.textContent.includes('$0.00'), 'Free offer has one price');
+    check(offer.querySelector('.bump-info').offsetLeft === offer.querySelector('.bump-message').offsetLeft,
+        'No gutter without an image');
+    offer = await run(child, 'summary', undefined, '', '');
+    check(offer.parentElement.matches('main'), 'Missing summary falls back to form');
+    check(!await run(child, 'summary', undefined, '', '<div id="main-order-summary"></div>'),
+        'Empty summary waits without flashing above checkout');
+    document.querySelector('#main-order-summary').innerHTML = '<div class="checkout_summary--section_product"></div>';
+    await tick();
+    check(fixture.querySelectorAll('#main-order-summary [data-bump]').length === 1, 'Delayed summary mounts once');
     offer = await run(parent, 'summary');
     const select = offer.querySelector('select');
     check(select.options.length === 2, 'Only available variants listed');
@@ -83,11 +103,43 @@ async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk:
     check(adds === 1 && !add.isConnected && add.disabled && offer.querySelector('a[href="/cart/"]'),
         'Lost add reply requires a cart check instead of a duplicate retry');
 
+    for (const scenario of ['fresh', 'already active', 'lost response', 'duplicate', 'blank']) {
+        offer = await run(child, 'form', undefined, scenario === 'blank' ? '   ' : ' TEST ');
+        check(!!offer.querySelector('s') === (scenario !== 'blank'), 'Savings follow trimmed code: ' + scenario);
+        const codes = [];
+        const active = [{voucher: {code: 'TEST'}}];
+        let removed = false;
+        let attributed = false;
+        window.fetch = async (_, options) => {
+            const { query, variables } = JSON.parse(options.body);
+            let data;
+            if (query.includes('addCartLines')) data = {addCartLines: {success: true, cart: {
+                id: 'cart', voucherDiscounts: scenario === 'already active' ? active : []
+            }}};
+            if (query.includes('addVoucher')) {
+                codes.push(...variables.input.vouchers);
+                if (scenario === 'lost response') throw new Error('Response lost');
+                data = {addVoucher: {success: scenario === 'fresh'}};
+            }
+            if (query.includes('createCart')) data = {createCart: {cart: {id: 'cart', voucherDiscounts: active}}};
+            if (query.includes('removeCartLines')) removed = true;
+            if (query.includes('updateCartAttribution')) {
+                attributed = true;
+                // Stop at the final request to keep the fixture from reloading.
+                return new Promise(() => {});
+            }
+            return {json: async () => ({data})};
+        };
+        offer.querySelector('button').click();
+        await tick();
+        check(attributed && !removed && codes.join() === (['blank', 'already active'].includes(scenario) ? '' : 'TEST'),
+            'Successful coupon path: ' + scenario);
+    }
     for (const scenario of ['rejected', 'lost', 'quantity changed', 'remove failed']) {
         offer = await run(child, 'form', undefined, 'TEST');
         const line = { pk: 81, quantity: 1, isUpsell: true, product: child };
         const other = { pk: 13, quantity: 1, product: { pk: 2 } };
-        const cart = { id: 'cart', lines: [other, line] };
+        const cart = { id: 'cart', lines: [other, line], voucherDiscounts: [{voucher: {code: 'OTHER'}}] };
         const removed = [];
         let attributed = false;
         window.fetch = async (_, options) => {

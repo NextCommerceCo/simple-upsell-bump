@@ -22,6 +22,7 @@
 [data-bump] .bump-message, [data-bump] .bump-info { overflow-wrap: anywhere; }
 [data-bump] .bump-image { width: 4rem; height: 4rem; object-fit: cover; border-radius: .5rem; }
 [data-bump] .bump-info { grid-column: 2; min-width: 0; }
+[data-bump] .bump-image[hidden] + .bump-info { grid-column: 1 / 3; }
 [data-bump] .bump-price { font-variant-numeric: tabular-nums; }
 [data-bump] .bump-price s { opacity: .7; margin-inline-end: .4rem; }
 [data-bump] select {

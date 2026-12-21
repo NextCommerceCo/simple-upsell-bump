@@ -2,6 +2,11 @@
 'use strict';
 
 const settings = document.currentScript.dataset;
+const coupon = (settings.coupon || '').trim();
+
+function hasDiscount(cart) {
+    return cart?.voucherDiscounts?.some(entry => entry?.voucher?.code === coupon);
+}
 
 // Generic function to call storefront API
 function storefrontAPI(query, variables) {
@@ -23,6 +28,7 @@ function getCart() {
         createCart(input: {}) {
             cart {
                 id
+                voucherDiscounts { voucher { code } }
                 lines {
                     pk quantity
                     isUpsell
@@ -37,16 +43,17 @@ function getCart() {
 
 function getProduct(productID) {
     const fields = `
-        pk title structure
+        pk title structure isPublic
         purchaseInfo { availableForSale price { currency value } }
         images { url }
     `;
     return storefrontAPI(`query getProduct($productID: ID!) {
         product(id: $productID) {
             ${fields}
+            parent { isPublic }
             children {
                 ${fields}
-                isPublic sku variantAttributeValues { text }
+                sku variantAttributeValues { text }
             }
         }
     }`, { productID });
@@ -56,7 +63,7 @@ function getProduct(productID) {
 function addUpsell(productId, productQty, cartId) {
     const query = `mutation addCartLines($input: AddCartLinesInput!) {
         addCartLines(input: $input) {
-            cart { id lines { pk quantity isUpsell product { pk } } }
+            cart { id voucherDiscounts { voucher { code } } lines { pk quantity isUpsell product { pk } } }
             success errors
         }
     }`;
@@ -77,13 +84,12 @@ function addVoucher(cartId, voucher) {
 
 // A coupon can require the offered product, so it must follow the add.
 // Only undo a single, newly created upsell line that is still unchanged.
-async function undoOffer(before, after, productPk) {
+async function undoOffer(before, after, productPk, current) {
     const matches = after?.lines?.filter(line => line.product.pk === productPk);
     if (after?.id !== before.id || matches?.length !== 1) return false;
     const line = matches[0];
     if (!line.pk || !line.isUpsell || line.quantity !== 1 ||
         before.lines.some(old => old.pk === line.pk)) return false;
-    const current = (await getCart()).data?.createCart?.cart;
     if (current?.id !== before.id || !current.lines.some(now =>
         now.pk === line.pk && now.product.pk === productPk && now.quantity === 1 && now.isUpsell
     )) return false;
@@ -119,16 +125,19 @@ function mount(offer) {
     function place() {
         const products = summary.querySelector('#main-order-summary .checkout_summary--section_product');
         if (products && products.nextElementSibling !== offer) products.after(offer);
-        if (!products && !offer.isConnected) form?.prepend(offer);
+        if (!summary.querySelector('#main-order-summary') && !offer.isConnected) form?.prepend(offer);
     }
     place();
     new MutationObserver(place).observe(summary, { childList: true, subtree: true });
 }
 
 function availableChoices(product, lines) {
+    if (!product.isPublic || product.parent?.isPublic === false) return [];
     const choices = product.structure === 'parent' ? (product.children || []) : [product];
-    return choices.filter(item => item.isPublic !== false &&
+    return choices.filter(item => item.isPublic &&
         item.purchaseInfo?.availableForSale && item.purchaseInfo.price?.value != null &&
+        /^[A-Za-z]{3}$/.test(item.purchaseInfo.price.currency || '') &&
+        Number.isFinite(Number(item.purchaseInfo.price.value)) &&
         !lines.some(line => line.product.pk === item.pk));
 }
 
@@ -181,9 +190,9 @@ function createOffer(product, choices, cart) {
         if (url) image.src = url;
         const { value, currency } = item.purchaseInfo.price;
         const money = new Intl.NumberFormat('en-US', { style: 'currency', currency });
-        const savings = settings.coupon ? Math.max(0, Number(settings.savings) || 0) : 0;
+        const savings = coupon ? Math.max(0, Number(settings.savings) || 0) : 0;
         price.replaceChildren();
-        if (savings > 0) {
+        if (savings > 0 && Number(value) > 0) {
             const original = document.createElement('s');
             original.textContent = money.format(value);
             price.append(original);
@@ -226,14 +235,20 @@ function createOffer(product, choices, cart) {
             return;
         }
 
-        if (settings.coupon) {
-            const voucher = await addVoucher(cartId, settings.coupon).catch(() => null);
+        if (coupon && !hasDiscount(added.cart)) {
+            const voucher = await addVoucher(cartId, coupon).catch(() => null);
             if (voucher?.data?.addVoucher?.success !== true) {
-                const undone = await undoOffer(cart, added.cart, item.pk).catch(() => false);
-                showFailure(undone
-                    ? 'The discount could not be confirmed. We removed the offer item.'
-                    : 'The discount could not be confirmed. The item may be in your cart at full price. Check your cart before paying.');
-                return;
+                // A duplicate code or a lost response can still mean the
+                // discount is active. Check the same cart before removing anything.
+                const current = await getCart().then(r => r.data?.createCart?.cart).catch(() => null);
+                if (current?.id !== cartId || !hasDiscount(current)) {
+                    const undone = Array.isArray(current?.voucherDiscounts) &&
+                        await undoOffer(cart, added.cart, item.pk, current).catch(() => false);
+                    showFailure(undone
+                        ? 'The discount could not be confirmed. We removed the offer item.'
+                        : 'The discount could not be confirmed. The item may be in your cart at full price. Check your cart before paying.');
+                    return;
+                }
             }
         }
         await updateCartAttribution(cartId).catch(() => console.warn('Could not record offer attribution'));
