@@ -21,12 +21,12 @@ function check(ok, label) {
     if (!ok) throw new Error(label);
     log.textContent += 'PASS ' + label + '\n';
 }
-async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk: 1 } } }], coupon = '', sidebar = summary) {
+async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk: 1 } } }], coupon = '', sidebar = summary, voucherDiscounts = []) {
     fixture.innerHTML = '<main class="checkout_steps--main-content"></main><aside id="order_summary">' + sidebar + '</aside>';
     window.fetch = async (_, options) => {
         const { query, variables } = JSON.parse(options.body);
         let data;
-        if (query.includes('createCart')) data = { createCart: { cart: { id: 'cart', lines: cart } } };
+        if (query.includes('createCart')) data = { createCart: { cart: { id: 'cart', lines: cart, voucherDiscounts } } };
         else if (query.includes('getProduct')) data = { product };
         else if (query.includes('addCartLines')) {
             added = variables.input.lines[0];
@@ -104,10 +104,15 @@ async function run(product, placement, cart = [{ product: { pk: 2, parent: { pk:
         'Lost add reply requires a cart check instead of a duplicate retry');
 
     for (const scenario of ['fresh', 'already active', 'lost response', 'duplicate', 'blank']) {
-        offer = await run(child, 'form', undefined, scenario === 'blank' ? '   ' : ' TEST ');
-        check(!!offer.querySelector('s') === (scenario !== 'blank'), 'Savings follow trimmed code: ' + scenario);
-        const codes = [];
         const active = [{voucher: {code: 'TEST'}}];
+        const alreadyActive = scenario === 'already active';
+        offer = await run(child, 'form', undefined, scenario === 'blank' ? '   ' : ' TEST ',
+            summary, alreadyActive ? active : []);
+        check(!!offer.querySelector('s') === (scenario !== 'blank' && !alreadyActive),
+            'Only show additional savings: ' + scenario);
+        if (alreadyActive) check(offer.querySelector('.bump-price').textContent === '$15.00',
+            'Existing coupon does not reduce the displayed price twice');
+        const codes = [];
         let removed = false;
         let attributed = false;
         window.fetch = async (_, options) => {

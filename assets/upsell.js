@@ -190,7 +190,7 @@ function createOffer(product, choices, cart) {
         if (url) image.src = url;
         const { value, currency } = item.purchaseInfo.price;
         const money = new Intl.NumberFormat('en-US', { style: 'currency', currency });
-        const savings = coupon ? Math.max(0, Number(settings.savings) || 0) : 0;
+        const savings = coupon && !hasDiscount(cart) ? Math.max(0, Number(settings.savings) || 0) : 0;
         price.replaceChildren();
         if (savings > 0 && Number(value) > 0) {
             const original = document.createElement('s');
