@@ -1,25 +1,29 @@
 # Simple Upsell Bump
 
-Simple app that adds a configurable upsell bump in the storefront checkout flow to help merchants offer a complimentary product and increase AOV. 
+Offer one additional product at checkout when a shopper has a matching item in the cart.
 
+## Set up an offer
 
-> This app is an example and is meant to be a starting point for developers to fork and add their own custom logic such as multiple upsell offers, differen't trigger options, or any additional business logic necessary for a merchant's unqiue requirements. 
+Open **Apps → Simple Upsell Bump → Settings**. The app uses the dashboard’s built-in [settings form](https://developers.nextcommerce.com/docs/apps/settings).
 
+1. Search for the **Product in cart**. Any variant of that product triggers the offer.
+2. Search for a different **Product to offer**. If the product has one available variant, the offer uses it automatically. If several are available, shoppers choose a variant before adding it. The price and image follow their selection.
+3. Choose **Offer placement**. **Top of checkout form** is the default. **Order summary** places the offer after the cart items and before the coupon field. On mobile, shoppers must open the summary to see it. If checkout has no summary, the offer falls back to the form.
+4. Enter an optional message. Enter a valid coupon to apply a discount. Set displayed savings only for a fixed discount on the offered item. Leave it blank for cart-wide or percentage discounts. If the coupon is already active, the offer shows the regular price. The displayed savings do not create a discount. The coupon determines the final total.
+5. Save and test with the trigger product in the cart. Adding the offered product should remove the offer.
 
-### How It Works
+Select **Pause this offer** to turn it off without losing the settings. Both products are required to save. Products without an available option are hidden.
 
-Once installed, the app allows a merchant to configure a product in the cart to trigger showing an upsell offer for another product. A coupon can also be added as part of the upsell offer to make it more enticing for customers to add the additional product to their cart. 
+## Existing installations
 
+The original product setting names still hold numeric IDs. A saved variant continues to offer that specific variant until you replace it with a product in the picker. An offer without a placement setting stays at the top of the form.
 
-App settings use the built in [App Form](https://developers.nextcommerce.com/docs/apps/manifest) from manifest.json allowing easy configuration through the dashboard. 
+The pickers use the deployed `upsell_1_` field names so changing placement preserves those selections. The snippet also reads a complete pair of unnumbered product settings from earlier examples. For an unnumbered installation, reselect both products and copy any custom message, coupon code and displayed savings when switching to the new form.
 
+If the add result is unclear, the shopper gets a cart review link instead of a second add button. If the coupon already gives a discount, the app keeps the offer without applying it twice. If the coupon fails, the app checks the cart again and attempts to remove only the newly added, unchanged single-unit offer line. If it cannot confirm removal, it warns the shopper to check the full price before paying.
 
-### Screenshots
+## Test locally
 
-**Desktop**
+Open `tests/checkout.html` in a browser. It runs the checkout script against a local cart fixture with simulated API responses. The results end in **OK** when all checks pass.
 
-![Upsell Bump Desktop](/assets/screenshots/desktop.jpg)
-
-**Mobile**
-
-![Upsell Bump Mobile](/assets/screenshots/mobile.jpg)
+Before publishing, save and reopen both pickers in a test store. Check both placements on desktop and mobile, change the shipping address, and confirm the selected variant and total after adding the offer.
